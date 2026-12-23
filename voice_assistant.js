@@ -12,6 +12,8 @@ class PrajaMitraAI {
     this.currentScheme = null;
     this.teluguVoice = null;
     this.speechRate = 0.92; // Slightly paced for optimal rural comprehension
+    this.bannerTimer = null;
+    this.checkedDocs = new Set();
 
     // DOM Elements
     this.elements = {
@@ -28,9 +30,11 @@ class PrajaMitraAI {
       searchButton: document.getElementById('searchButton'),
       notificationBanner: document.getElementById('notificationBanner'),
       bannerText: document.getElementById('bannerText'),
+      bannerCloseBtn: document.getElementById('bannerCloseBtn'),
       highContrastToggle: document.getElementById('highContrastToggle'),
       fontSizeBtns: document.querySelectorAll('[data-font-size]'),
-      sttSupportedBadge: document.getElementById('sttSupportedBadge')
+      sttSupportedBadge: document.getElementById('sttSupportedBadge'),
+      brandHomeBtn: document.getElementById('brandHomeBtn')
     };
 
     this.init();
@@ -47,6 +51,55 @@ class PrajaMitraAI {
     if (window.lucide) {
       window.lucide.createIcons();
     }
+  }
+
+  // Domain accent mapping with literal Tailwind classes so CDN generates all utilities
+  getThemeAccent(color) {
+    const themes = {
+      emerald: {
+        bar: 'bg-gradient-to-r from-emerald-500 via-teal-500 to-emerald-600',
+        badge: 'bg-emerald-50 text-emerald-900 border-emerald-200',
+        iconBox: 'bg-emerald-100 text-emerald-700',
+        stepBadge: 'bg-emerald-600 text-white'
+      },
+      amber: {
+        bar: 'bg-gradient-to-r from-amber-500 via-orange-400 to-amber-600',
+        badge: 'bg-amber-50 text-amber-900 border-amber-200',
+        iconBox: 'bg-amber-100 text-amber-700',
+        stepBadge: 'bg-amber-600 text-white'
+      },
+      rose: {
+        bar: 'bg-gradient-to-r from-rose-500 via-pink-500 to-rose-600',
+        badge: 'bg-rose-50 text-rose-900 border-rose-200',
+        iconBox: 'bg-rose-100 text-rose-700',
+        stepBadge: 'bg-rose-600 text-white'
+      },
+      purple: {
+        bar: 'bg-gradient-to-r from-purple-500 via-violet-500 to-indigo-600',
+        badge: 'bg-purple-50 text-purple-900 border-purple-200',
+        iconBox: 'bg-purple-100 text-purple-700',
+        stepBadge: 'bg-purple-600 text-white'
+      },
+      sky: {
+        bar: 'bg-gradient-to-r from-sky-500 via-cyan-500 to-blue-600',
+        badge: 'bg-sky-50 text-sky-900 border-sky-200',
+        iconBox: 'bg-sky-100 text-sky-700',
+        stepBadge: 'bg-sky-600 text-white'
+      },
+      teal: {
+        bar: 'bg-gradient-to-r from-teal-500 via-emerald-500 to-cyan-600',
+        badge: 'bg-teal-50 text-teal-900 border-teal-200',
+        iconBox: 'bg-teal-100 text-teal-700',
+        stepBadge: 'bg-teal-600 text-white'
+      },
+      orange: {
+        bar: 'bg-gradient-to-r from-orange-500 via-amber-500 to-orange-600',
+        badge: 'bg-orange-50 text-orange-900 border-orange-200',
+        iconBox: 'bg-orange-100 text-orange-700',
+        stepBadge: 'bg-orange-600 text-white'
+      }
+    };
+    return themes[color] || themes.emerald;
   }
 
   // ==========================================================================
@@ -162,7 +215,7 @@ class PrajaMitraAI {
   toggleListening() {
     if (!this.recognition) {
       this.showBanner("ఈ బ్రౌజర్‌లో వాయిస్ రికగ్నిషన్ సపోర్ట్ లేదు. దయచేసి క్రోమ్ బ్రౌజర్ వాడండి లేదా కింద ఉన్న ప్రశ్నల బటన్లను నొక్కండి.", "warning");
-      this.elements.manualSearchInput.focus();
+      this.elements.manualSearchInput?.focus();
       return;
     }
 
@@ -281,10 +334,9 @@ class PrajaMitraAI {
       // Check keywords and synonyms
       for (const kw of scheme.keywords) {
         const kwLower = kw.toLowerCase();
-        
+
         // Full phrase match within spoken query
         if (normalized.includes(kwLower)) {
-          // Give higher weight to specific terms (e.g. "ఆరోగ్యశ్రీ", "పాస్ బుక్", "కిసాన్")
           score += kwLower.length > 5 ? 15 : 10;
         }
 
@@ -332,18 +384,22 @@ class PrajaMitraAI {
   }
 
   // ==========================================================================
-  // 4. QUERY PROCESSOR & UI RENDERER
+  // 4. QUERY PROCESSOR & REDESIGNED UI RENDERERS
   // ==========================================================================
   handleQuery(queryText) {
     if (!queryText || !queryText.trim()) return;
 
     this.showTranscript(queryText, false);
+    if (this.elements.manualSearchInput) {
+      this.elements.manualSearchInput.value = queryText;
+    }
     this.updateMicUIState('processing');
 
     setTimeout(() => {
       const match = this.matchIntent(queryText);
       if (match) {
         this.currentScheme = match;
+        this.checkedDocs.clear();
         this.renderSchemeResponse(match);
         this.speak(match.voiceResponse);
       } else {
@@ -352,7 +408,27 @@ class PrajaMitraAI {
         this.speak(FALLBACK_RESPONSE.voiceResponse);
       }
       this.updateMicUIState('idle');
-    }, 250);
+    }, 220);
+  }
+
+  resetToWelcome() {
+    this.stopSpeaking();
+    this.currentScheme = null;
+    this.checkedDocs.clear();
+    if (this.elements.responseContainer) {
+      this.elements.responseContainer.classList.add('hidden');
+      this.elements.responseContainer.innerHTML = '';
+    }
+    if (this.elements.transcriptContainer) {
+      this.elements.transcriptContainer.classList.add('hidden');
+    }
+    if (this.elements.manualSearchInput) {
+      this.elements.manualSearchInput.value = '';
+    }
+    if (this.elements.welcomeCard) {
+      this.elements.welcomeCard.classList.remove('hidden');
+      this.elements.welcomeCard.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }
   }
 
   renderSchemeResponse(scheme) {
@@ -360,156 +436,263 @@ class PrajaMitraAI {
       this.elements.welcomeCard.classList.add('hidden');
     }
 
+    const accent = this.getThemeAccent(scheme.themeColor);
+    const totalDocs = scheme.documents.length;
+    const totalSteps = scheme.stepsTelugu.length;
+
     const container = this.elements.responseContainer;
     container.classList.remove('hidden');
     container.innerHTML = `
-      <div class="bg-white rounded-3xl shadow-xl border border-slate-200/80 p-6 md:p-8 fade-in-up transition-all duration-300">
-        
-        <!-- Header: Category & Title -->
-        <div class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-5">
-          <div class="flex items-center gap-3">
-            <span class="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full text-xs md:text-sm font-semibold bg-emerald-100 text-emerald-900 border border-emerald-200">
-              <i data-lucide="${scheme.icon || 'shield-check'}" class="w-4 h-4 text-emerald-700"></i>
-              ${scheme.categoryTelugu}
-            </span>
-            <span class="text-xs text-slate-500 font-medium hidden sm:inline">
-              ${scheme.categoryEnglish}
-            </span>
-          </div>
+      <article class="scheme-card rounded-3xl fade-in-up">
+        <!-- Top Domain Accent Strip -->
+        <div class="scheme-accent-bar ${accent.bar}"></div>
 
-          <!-- Helpline Badge -->
-          <div class="flex items-center gap-1.5 px-3 py-1 bg-amber-50 rounded-full border border-amber-200 text-amber-900 text-xs font-semibold">
-            <i data-lucide="phone-call" class="w-3.5 h-3.5 text-amber-600"></i>
-            <span>సహాయం: ${scheme.helpline}</span>
-          </div>
-        </div>
+        <div class="p-6 sm:p-8 lg:p-10">
 
-        <!-- Scheme Main Title -->
-        <div class="mt-5">
-          <h2 class="text-2xl md:text-3xl font-extrabold text-slate-900 leading-tight">
-            ${scheme.titleTelugu}
-          </h2>
-          <p class="text-sm text-slate-500 font-medium mt-1">
-            ${scheme.titleEnglish}
-          </p>
-        </div>
-
-        <!-- Spoken Voice Answer Box (Natural Audio Guidance) -->
-        <div class="mt-6 p-5 md:p-6 rounded-2xl bg-gradient-to-r from-emerald-50 via-teal-50/70 to-emerald-50/50 border-2 border-emerald-300/80 shadow-sm relative overflow-hidden">
-          <div class="flex items-start gap-4">
-            <div class="w-12 h-12 rounded-2xl bg-emerald-600 text-white flex items-center justify-center shrink-0 shadow-md">
-              <i data-lucide="volume-2" class="w-6 h-6"></i>
+          <!-- Top Toolbar: Category, Back & Helpline -->
+          <div class="flex flex-wrap items-center justify-between gap-3 pb-5 border-b border-slate-100">
+            <div class="flex flex-wrap items-center gap-2.5">
+              <span class="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full text-xs sm:text-sm font-bold border ${accent.badge}">
+                <i data-lucide="${scheme.icon || 'shield-check'}" class="w-4 h-4"></i>
+                <span>${scheme.categoryTelugu}</span>
+              </span>
+              <span class="text-xs text-slate-500 font-medium hidden md:inline">
+                ${scheme.categoryEnglish}
+              </span>
             </div>
-            <div class="flex-1">
-              <div class="flex items-center justify-between gap-2 mb-1.5">
-                <span class="text-xs font-bold uppercase tracking-wider text-emerald-800 flex items-center gap-2">
-                  <span>వాయిస్ సమాధానం (Voice Explanation)</span>
-                  <div class="equalizer-container text-emerald-700" id="cardEqualizer">
-                    <span class="equalizer-bar"></span>
-                    <span class="equalizer-bar"></span>
-                    <span class="equalizer-bar"></span>
-                    <span class="equalizer-bar"></span>
-                    <span class="equalizer-bar"></span>
-                  </div>
+
+            <div class="flex items-center gap-2 no-print">
+              <div class="inline-flex items-center gap-1.5 px-3 py-1.5 bg-amber-50 rounded-full border border-amber-200 text-amber-900 text-xs font-bold">
+                <i data-lucide="phone-call" class="w-3.5 h-3.5 text-amber-600"></i>
+                <span>సహాయం: ${scheme.helpline}</span>
+              </div>
+              <button id="btnBackHome" type="button"
+                class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold transition">
+                <i data-lucide="arrow-left" class="w-3.5 h-3.5"></i>
+                <span class="hidden sm:inline">అన్ని పథకాలు</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- Scheme Masthead -->
+          <div class="mt-6 flex items-start gap-4">
+            <div class="w-14 h-14 sm:w-16 sm:h-16 rounded-2xl ${accent.iconBox} flex items-center justify-center shrink-0 shadow-sm">
+              <i data-lucide="${scheme.icon || 'shield-check'}" class="w-7 h-7 sm:w-8 sm:h-8"></i>
+            </div>
+            <div class="min-w-0 flex-1">
+              <h2 class="text-2xl sm:text-3xl font-extrabold text-slate-900 leading-snug tracking-tight">
+                ${scheme.titleTelugu}
+              </h2>
+              <p class="text-sm text-slate-500 font-medium mt-1">
+                ${scheme.titleEnglish}
+              </p>
+              <!-- Compact Quick Stats Row -->
+              <div class="flex flex-wrap items-center gap-2 mt-3">
+                <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-100 text-slate-700 text-xs font-semibold">
+                  <i data-lucide="file-check-2" class="w-3.5 h-3.5 text-emerald-600"></i>
+                  ${totalDocs} ముఖ్య పత్రాలు
+                </span>
+                <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-100 text-slate-700 text-xs font-semibold">
+                  <i data-lucide="list-checks" class="w-3.5 h-3.5 text-emerald-600"></i>
+                  ${totalSteps} సులభ దశలు
+                </span>
+                <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-800 border border-emerald-200/80 text-xs font-semibold">
+                  <i data-lucide="building-2" class="w-3.5 h-3.5 text-emerald-600"></i>
+                  గ్రామ / వార్డు సచివాలయం
                 </span>
               </div>
-              <p class="text-slate-900 font-medium text-base md:text-lg leading-relaxed">
-                "${scheme.voiceResponse}"
-              </p>
             </div>
           </div>
 
-          <!-- Audio Playback Controls Bar -->
-          <div class="mt-4 pt-3 border-t border-emerald-200/60 flex flex-wrap items-center justify-between gap-3">
-            <div class="flex items-center gap-2">
-              <button id="btnReplayAudio" class="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-sm transition shadow-sm active:scale-95 touch-target-lg">
-                <i data-lucide="rotate-ccw" class="w-4 h-4"></i>
-                <span>మళ్ళీ వినండి (Replay)</span>
-              </button>
-              <button id="btnStopAudio" class="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 font-semibold text-sm transition active:scale-95 touch-target-lg">
-                <i data-lucide="square" class="w-4 h-4 text-slate-600"></i>
-                <span>ఆపండి (Stop)</span>
-              </button>
+          <!-- Voice Explanation Panel -->
+          <div id="voicePanel" class="voice-panel mt-7 p-5 sm:p-6 rounded-2xl ${this.isSpeaking ? 'is-speaking-panel' : ''}">
+            <div class="flex items-start gap-4">
+              <div class="w-12 h-12 rounded-2xl bg-emerald-600 text-white flex items-center justify-center shrink-0 shadow-md shadow-emerald-600/20">
+                <i data-lucide="volume-2" class="w-6 h-6"></i>
+              </div>
+              <div class="flex-1 min-w-0">
+                <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
+                  <span class="text-xs font-bold uppercase tracking-wider text-emerald-800 flex items-center gap-2.5">
+                    <span>వాయిస్ సమాధానం (Voice Explanation)</span>
+                    <span class="equalizer-container text-emerald-600 ${this.isSpeaking ? 'is-speaking' : ''}" id="cardEqualizer" aria-hidden="true">
+                      <span class="equalizer-bar"></span>
+                      <span class="equalizer-bar"></span>
+                      <span class="equalizer-bar"></span>
+                      <span class="equalizer-bar"></span>
+                      <span class="equalizer-bar"></span>
+                    </span>
+                  </span>
+                  <span class="text-xs font-semibold text-emerald-700 hidden sm:inline-flex items-center gap-1">
+                    <i data-lucide="sparkles" class="w-3.5 h-3.5"></i>
+                    సరళీకరించిన తెలుగు వివరణ
+                  </span>
+                </div>
+                <p class="text-slate-900 font-medium text-base sm:text-lg leading-relaxed">
+                  "${scheme.voiceResponse}"
+                </p>
+              </div>
             </div>
-            
-            <div class="text-xs text-emerald-800 font-medium flex items-center gap-1.5">
-              <i data-lucide="check-circle-2" class="w-4 h-4 text-emerald-600"></i>
-              గ్రామీణ రైతులకు సరళీకరించిన వివరణ
+
+            <!-- Audio Controls Bar -->
+            <div class="mt-4 pt-4 border-t border-emerald-200/70 flex flex-wrap items-center justify-between gap-3 no-print">
+              <div class="flex flex-wrap items-center gap-2.5">
+                <button id="btnReplayAudio" type="button"
+                  class="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm transition shadow-sm active:scale-95 touch-target-lg cursor-pointer">
+                  <i data-lucide="rotate-ccw" class="w-4 h-4"></i>
+                  <span>మళ్ళీ వినండి (Replay)</span>
+                </button>
+                <button id="btnStopAudio" type="button"
+                  class="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-white hover:bg-slate-100 text-slate-800 border border-slate-200 font-bold text-sm transition active:scale-95 touch-target-lg cursor-pointer">
+                  <i data-lucide="square" class="w-4 h-4 text-slate-600"></i>
+                  <span>ఆపండి (Stop)</span>
+                </button>
+              </div>
+              <span id="speakingStateLabel" class="text-xs font-semibold text-emerald-800 flex items-center gap-1.5">
+                <i data-lucide="headphones" class="w-4 h-4"></i>
+                ${this.isSpeaking ? 'చదువుతున్నాను...' : 'వినడానికి Replay నొక్కండి'}
+              </span>
             </div>
           </div>
-        </div>
 
-        <!-- Detailed Description -->
-        <div class="mt-6 text-slate-700 text-base leading-relaxed bg-slate-50/80 p-4 rounded-xl border border-slate-200/60">
-          <p class="font-medium">${scheme.detailedSummary}</p>
-        </div>
-
-        <!-- VISUAL DOCUMENT CHECKLIST (కావలసిన పత్రాలు) -->
-        <div class="mt-8">
-          <div class="flex items-center justify-between mb-4">
-            <h3 class="text-lg md:text-xl font-bold text-slate-900 flex items-center gap-2">
-              <i data-lucide="file-check-2" class="w-5 h-5 text-emerald-600"></i>
-              <span>కావలసిన పత్రాలు / కాగితాలు (Required Documents Checklist):</span>
+          <!-- Detailed Summary Box -->
+          <div class="mt-6 p-5 rounded-2xl bg-slate-50 border border-slate-200/70">
+            <h3 class="text-xs font-bold uppercase tracking-wider text-slate-500 mb-1.5 flex items-center gap-1.5">
+              <i data-lucide="info" class="w-3.5 h-3.5 text-emerald-600"></i>
+              పథకం యొక్క పూర్తి వివరాలు (Overview)
             </h3>
-            <span class="text-xs font-semibold px-2.5 py-1 bg-slate-100 text-slate-600 rounded-full">
-              సచివాలయానికి తీసుకెళ్లండి
-            </span>
+            <p class="text-slate-700 text-sm sm:text-base leading-relaxed font-medium">
+              ${scheme.detailedSummary}
+            </p>
           </div>
 
-          <div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
-            ${scheme.documents.map(doc => `
-              <div class="doc-pill p-3.5 rounded-2xl bg-white border-2 border-slate-200/80 flex items-start gap-3 shadow-sm hover:border-emerald-500 transition-colors">
-                <div class="w-8 h-8 rounded-xl bg-emerald-100 text-emerald-700 flex items-center justify-center shrink-0 mt-0.5">
-                  <i data-lucide="${doc.icon || 'file-text'}" class="w-4 h-4"></i>
-                </div>
-                <div>
-                  <h4 class="font-bold text-slate-900 text-sm leading-snug">${doc.name}</h4>
-                  <p class="text-xs text-slate-500 mt-0.5">${doc.note || 'ధృవీకరణ పత్రం'}</p>
-                </div>
+          <!-- ===============================================================
+               SECTION A: INTERACTIVE DOCUMENT CHECKLIST (కావలసిన పత్రాలు)
+          =============================================================== -->
+          <section class="mt-9">
+            <div class="flex flex-wrap items-end justify-between gap-3 mb-4">
+              <div>
+                <h3 class="text-lg sm:text-xl font-extrabold text-slate-900 flex items-center gap-2">
+                  <span class="w-8 h-8 rounded-xl bg-emerald-100 text-emerald-700 inline-flex items-center justify-center shrink-0">
+                    <i data-lucide="file-check-2" class="w-4 h-4"></i>
+                  </span>
+                  <span>కావలసిన పత్రాలు (Document Checklist)</span>
+                </h3>
+                <p class="text-xs sm:text-sm text-slate-500 mt-1">
+                  మీ వద్ద సిద్ధంగా ఉన్న పత్రాలపై నొక్కి టిక్ (✓) చేయండి.
+                </p>
               </div>
-            `).join('')}
-          </div>
-        </div>
 
-        <!-- STEP-BY-STEP APPLICATION GUIDE -->
-        <div class="mt-8">
-          <h3 class="text-lg md:text-xl font-bold text-slate-900 flex items-center gap-2 mb-3">
-            <i data-lucide="list-ordered" class="w-5 h-5 text-emerald-600"></i>
-            <span>ఎలా దరఖాస్తు చేసుకోవాలి? (Step-by-Step Procedure):</span>
-          </h3>
-          <div class="space-y-2.5 bg-slate-50 p-4 rounded-2xl border border-slate-200/70">
-            ${scheme.stepsTelugu.map((step, idx) => `
-              <div class="flex items-start gap-3 text-slate-800 text-sm md:text-base">
-                <div class="w-6 h-6 rounded-full bg-emerald-600 text-white font-bold flex items-center justify-center text-xs shrink-0 mt-0.5">
-                  ${idx + 1}
-                </div>
-                <p class="font-medium pt-0.5">${step}</p>
+              <div class="flex items-center gap-2 no-print">
+                <span id="docProgressBadge" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-900 text-xs font-bold">
+                  <i data-lucide="check-circle-2" class="w-3.5 h-3.5 text-emerald-600"></i>
+                  <span>0 / ${totalDocs} సిద్ధం</span>
+                </span>
+                <button id="btnToggleAllDocs" type="button"
+                  class="px-3 py-1.5 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold transition cursor-pointer">
+                  అన్నీ టిక్
+                </button>
               </div>
-            `).join('')}
+            </div>
+
+            <!-- Live Readiness Progress Bar -->
+            <div class="doc-progress-bar bg-slate-100 mb-4 no-print" role="progressbar" aria-valuemin="0" aria-valuemax="${totalDocs}" aria-valuenow="0" id="docProgressBarWrap">
+              <div class="doc-progress-fill" id="docProgressFill" style="width: 0%;"></div>
+            </div>
+
+            <!-- Document Cards Grid -->
+            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5" id="docChecklistGrid">
+              ${scheme.documents.map((doc, idx) => `
+                <button type="button"
+                  data-doc-index="${idx}"
+                  aria-pressed="false"
+                  class="doc-pill fade-in-up stagger-${Math.min(idx + 1, 6)} p-4 rounded-2xl bg-white border-2 border-slate-200/80 flex items-start gap-3.5 shadow-sm touch-target-lg">
+                  <div class="doc-check-circle w-6 h-6 rounded-full border-2 border-slate-300 bg-white flex items-center justify-center shrink-0 mt-0.5 text-transparent">
+                    <i data-lucide="check" class="w-3.5 h-3.5 stroke-[3]"></i>
+                  </div>
+                  <div class="flex-1 min-w-0">
+                    <div class="flex items-start gap-2">
+                      <i data-lucide="${doc.icon || 'file-text'}" class="w-4 h-4 text-emerald-600 shrink-0 mt-0.5"></i>
+                      <h4 class="doc-title font-bold text-slate-900 text-sm leading-snug">${doc.name}</h4>
+                    </div>
+                    <p class="doc-note text-xs text-slate-500 mt-1 leading-snug">${doc.note || 'ధృవీకరణ పత్రం'}</p>
+                  </div>
+                </button>
+              `).join('')}
+            </div>
+          </section>
+
+          <!-- ===============================================================
+               SECTION B: CONNECTED STEP-BY-STEP GUIDE (ఎలా దరఖాస్తు చేయాలి?)
+          =============================================================== -->
+          <section class="mt-9">
+            <div class="flex flex-wrap items-center justify-between gap-2 mb-5">
+              <div>
+                <h3 class="text-lg sm:text-xl font-extrabold text-slate-900 flex items-center gap-2">
+                  <span class="w-8 h-8 rounded-xl bg-emerald-100 text-emerald-700 inline-flex items-center justify-center shrink-0">
+                    <i data-lucide="route" class="w-4 h-4"></i>
+                  </span>
+                  <span>ఎలా దరఖాస్తు చేసుకోవాలి? (Step-by-Step Guide)</span>
+                </h3>
+                <p class="text-xs sm:text-sm text-slate-500 mt-1">
+                  సులభంగా పూర్తి చేయడానికి ఈ క్రమంలో ముందుకు వెళ్లండి.
+                </p>
+              </div>
+              <span class="text-xs font-bold px-3 py-1 rounded-full bg-slate-100 text-slate-600">
+                మొత్తం ${totalSteps} దశలు
+              </span>
+            </div>
+
+            <div class="step-timeline space-y-3.5">
+              ${scheme.stepsTelugu.map((step, idx) => `
+                <div class="step-row fade-in-up stagger-${Math.min(idx + 1, 6)}">
+                  <div class="step-rail">
+                    <div class="step-badge ${accent.stepBadge}">
+                      ${idx + 1}
+                    </div>
+                    <div class="step-connector"></div>
+                  </div>
+                  <div class="step-item p-4 sm:p-5 rounded-2xl bg-slate-50 border border-slate-200/80">
+                    <div class="text-xs font-bold uppercase tracking-wider text-emerald-700 mb-1">
+                      దశ ${idx + 1}
+                    </div>
+                    <p class="text-slate-900 font-semibold text-sm sm:text-base leading-relaxed">
+                      ${step}
+                    </p>
+                  </div>
+                </div>
+              `).join('')}
+            </div>
+          </section>
+
+          <!-- Action Footer: Official Portal, Print, WhatsApp & Copy -->
+          <div class="mt-9 pt-6 border-t border-slate-100 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4 no-print">
+            <a href="${scheme.portalUrl}" target="_blank" rel="noopener noreferrer"
+              class="inline-flex items-center justify-center gap-2.5 px-6 py-3.5 rounded-2xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white font-bold text-sm sm:text-base shadow-lg shadow-emerald-600/20 active:scale-95 transition touch-target-lg">
+              <span>${scheme.portalName || 'అధికారిక వెబ్‌సైట్ ఓపెన్ చేయండి'}</span>
+              <i data-lucide="external-link" class="w-4 h-4 shrink-0"></i>
+            </a>
+
+            <div class="flex flex-wrap items-center gap-2.5">
+              <button id="btnShareWhatsApp" type="button"
+                class="flex-1 sm:flex-initial inline-flex items-center justify-center gap-2 px-4 py-3 rounded-2xl bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-300 font-bold text-sm transition active:scale-95 touch-target-lg cursor-pointer">
+                <i data-lucide="share-2" class="w-4 h-4 text-emerald-700"></i>
+                <span>వాట్సాప్</span>
+              </button>
+              <button id="btnCopyDetails" type="button"
+                class="flex-1 sm:flex-initial inline-flex items-center justify-center gap-2 px-4 py-3 rounded-2xl bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold text-sm transition active:scale-95 touch-target-lg cursor-pointer">
+                <i data-lucide="copy" class="w-4 h-4 text-slate-600"></i>
+                <span>కాపీ</span>
+              </button>
+              <button id="btnPrintChecklist" type="button"
+                class="flex-1 sm:flex-initial inline-flex items-center justify-center gap-2 px-4 py-3 rounded-2xl bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-300 font-bold text-sm transition active:scale-95 touch-target-lg cursor-pointer">
+                <i data-lucide="printer" class="w-4 h-4 text-amber-700"></i>
+                <span>ప్రింట్</span>
+              </button>
+            </div>
           </div>
+
         </div>
-
-        <!-- ACTION FOOTER: Official Portal & Share -->
-        <div class="mt-8 pt-6 border-t border-slate-100 flex flex-wrap items-center justify-between gap-4">
-          <a href="${scheme.portalUrl}" target="_blank" rel="noopener noreferrer"
-             class="inline-flex items-center gap-2.5 px-6 py-3.5 rounded-2xl bg-gradient-to-r from-emerald-600 to-teal-700 hover:from-emerald-700 hover:to-teal-800 text-white font-bold text-sm md:text-base shadow-lg shadow-emerald-600/20 active:scale-95 transition touch-target-lg">
-            <span>అధికారిక వెబ్‌సైట్ ఓపెన్ చేయండి (Visit Official Portal)</span>
-            <i data-lucide="external-link" class="w-4 h-4"></i>
-          </a>
-
-          <div class="flex items-center gap-2">
-            <button id="btnShareWhatsApp" class="inline-flex items-center gap-2 px-4 py-3 rounded-2xl bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-300 font-semibold text-sm transition touch-target-lg">
-              <i data-lucide="share-2" class="w-4 h-4 text-emerald-700"></i>
-              <span>వాట్సాప్‌లో పంపండి</span>
-            </button>
-            <button id="btnCopyDetails" class="inline-flex items-center gap-2 px-4 py-3 rounded-2xl bg-slate-100 hover:bg-slate-200 text-slate-800 font-semibold text-sm transition touch-target-lg">
-              <i data-lucide="copy" class="w-4 h-4 text-slate-600"></i>
-              <span>కాపీ చేయండి</span>
-            </button>
-          </div>
-        </div>
-
-      </div>
+      </article>
     `;
 
     if (window.lucide) {
@@ -517,13 +700,71 @@ class PrajaMitraAI {
     }
 
     // Bind card buttons
+    document.getElementById('btnBackHome')?.addEventListener('click', () => this.resetToWelcome());
     document.getElementById('btnReplayAudio')?.addEventListener('click', () => this.replayCurrentVoice());
     document.getElementById('btnStopAudio')?.addEventListener('click', () => this.stopSpeaking());
     document.getElementById('btnShareWhatsApp')?.addEventListener('click', () => this.shareOnWhatsApp(scheme));
     document.getElementById('btnCopyDetails')?.addEventListener('click', () => this.copySchemeDetails(scheme));
+    document.getElementById('btnPrintChecklist')?.addEventListener('click', () => window.print());
+
+    // Bind interactive document checklist toggles
+    const docButtons = container.querySelectorAll('[data-doc-index]');
+    docButtons.forEach(btn => {
+      btn.addEventListener('click', () => {
+        const idx = btn.getAttribute('data-doc-index');
+        if (this.checkedDocs.has(idx)) {
+          this.checkedDocs.delete(idx);
+          btn.classList.remove('is-checked');
+          btn.setAttribute('aria-pressed', 'false');
+        } else {
+          this.checkedDocs.add(idx);
+          btn.classList.add('is-checked');
+          btn.setAttribute('aria-pressed', 'true');
+        }
+        this.updateDocProgress(totalDocs);
+      });
+    });
+
+    // Bind Check-all / Reset toggle
+    document.getElementById('btnToggleAllDocs')?.addEventListener('click', () => {
+      const shouldCheckAll = this.checkedDocs.size < totalDocs;
+      docButtons.forEach(btn => {
+        const idx = btn.getAttribute('data-doc-index');
+        if (shouldCheckAll) {
+          this.checkedDocs.add(idx);
+          btn.classList.add('is-checked');
+          btn.setAttribute('aria-pressed', 'true');
+        } else {
+          this.checkedDocs.delete(idx);
+          btn.classList.remove('is-checked');
+          btn.setAttribute('aria-pressed', 'false');
+        }
+      });
+      this.updateDocProgress(totalDocs);
+    });
 
     // Scroll smoothly to response card
     container.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  }
+
+  updateDocProgress(totalDocs) {
+    const done = this.checkedDocs.size;
+    const pct = totalDocs > 0 ? Math.round((done / totalDocs) * 100) : 0;
+
+    const badge = document.getElementById('docProgressBadge');
+    const fill = document.getElementById('docProgressFill');
+    const wrap = document.getElementById('docProgressBarWrap');
+    const toggleBtn = document.getElementById('btnToggleAllDocs');
+
+    if (badge) {
+      badge.innerHTML = done === totalDocs && totalDocs > 0
+        ? `<i data-lucide="badge-check" class="w-3.5 h-3.5 text-emerald-600"></i><span>అన్నీ సిద్ధం! (${done}/${totalDocs})</span>`
+        : `<i data-lucide="check-circle-2" class="w-3.5 h-3.5 text-emerald-600"></i><span>${done} / ${totalDocs} సిద్ధం</span>`;
+      if (window.lucide) window.lucide.createIcons();
+    }
+    if (fill) fill.style.width = `${pct}%`;
+    if (wrap) wrap.setAttribute('aria-valuenow', String(done));
+    if (toggleBtn) toggleBtn.textContent = done === totalDocs ? 'రీసెట్' : 'అన్నీ టిక్';
   }
 
   renderFallbackResponse(queryText) {
@@ -534,66 +775,93 @@ class PrajaMitraAI {
     const container = this.elements.responseContainer;
     container.classList.remove('hidden');
     container.innerHTML = `
-      <div class="bg-white rounded-3xl shadow-xl border border-amber-200 p-6 md:p-8 fade-in-up">
-        
-        <div class="flex items-center gap-3 border-b border-amber-100 pb-4">
-          <div class="w-12 h-12 rounded-2xl bg-amber-100 text-amber-700 flex items-center justify-center shrink-0">
-            <i data-lucide="help-circle" class="w-6 h-6"></i>
+      <article class="scheme-card rounded-3xl border border-amber-200 fade-in-up">
+        <div class="scheme-accent-bar bg-gradient-to-r from-amber-400 via-orange-400 to-amber-500"></div>
+
+        <div class="p-6 sm:p-8">
+          <div class="flex flex-wrap items-start justify-between gap-4 border-b border-amber-100 pb-5">
+            <div class="flex items-start gap-3.5">
+              <div class="w-12 h-12 rounded-2xl bg-amber-100 text-amber-700 flex items-center justify-center shrink-0">
+                <i data-lucide="help-circle" class="w-6 h-6"></i>
+              </div>
+              <div>
+                <h2 class="text-xl sm:text-2xl font-extrabold text-slate-900">
+                  ${FALLBACK_RESPONSE.titleTelugu}
+                </h2>
+                <p class="text-xs sm:text-sm text-slate-500 font-medium mt-0.5">
+                  ${FALLBACK_RESPONSE.titleEnglish}
+                </p>
+              </div>
+            </div>
+            <button id="btnBackHome" type="button"
+              class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold transition">
+              <i data-lucide="arrow-left" class="w-3.5 h-3.5"></i>
+              <span>వెనుకకు</span>
+            </button>
           </div>
-          <div>
-            <h2 class="text-xl md:text-2xl font-bold text-slate-900">
-              ${FALLBACK_RESPONSE.titleTelugu}
-            </h2>
-            <p class="text-xs text-slate-500 font-medium">
-              ${FALLBACK_RESPONSE.titleEnglish}
+
+          <div class="mt-5 p-5 rounded-2xl bg-amber-50/80 border border-amber-200">
+            <p class="text-slate-900 text-base sm:text-lg font-medium leading-relaxed">
+              "${FALLBACK_RESPONSE.voiceResponse}"
             </p>
-          </div>
-        </div>
-
-        <div class="mt-5 p-5 rounded-2xl bg-amber-50/80 border border-amber-200">
-          <p class="text-slate-800 text-base md:text-lg font-medium leading-relaxed">
-            "${FALLBACK_RESPONSE.voiceResponse}"
-          </p>
-          <div class="mt-4 flex items-center gap-2">
-            <button id="btnReplayAudio" class="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-semibold text-sm transition touch-target-lg">
-              <i data-lucide="rotate-ccw" class="w-4 h-4"></i>
-              <span>మళ్ళీ వినండి</span>
-            </button>
-            <button id="btnStopAudio" class="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-slate-200 hover:bg-slate-300 text-slate-800 font-semibold text-sm transition touch-target-lg">
-              <i data-lucide="square" class="w-4 h-4"></i>
-              <span>ఆపండి</span>
-            </button>
-          </div>
-        </div>
-
-        <div class="mt-6">
-          <h3 class="text-base font-bold text-slate-900 mb-3 flex items-center gap-2">
-            <i data-lucide="sparkles" class="w-4 h-4 text-emerald-600"></i>
-            <span>మీరు ఈ క్రింది ముఖ్యమైన విషయాల గురించి అడగవచ్చు (Suggested Topics):</span>
-          </h3>
-          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-            ${FALLBACK_RESPONSE.suggestedChips.map(chip => `
-              <button onclick="window.prajaMitra.handleQuery('${chip.query}')"
-                class="chip-hover-effect p-3 rounded-xl bg-slate-50 hover:bg-emerald-50 border border-slate-200 hover:border-emerald-300 text-left flex items-center gap-3 transition">
-                <i data-lucide="${chip.icon}" class="w-5 h-5 text-emerald-600 shrink-0"></i>
-                <span class="text-sm font-bold text-slate-800">${chip.label}</span>
+            <div class="mt-4 flex flex-wrap items-center gap-2.5">
+              <button id="btnReplayAudio" type="button"
+                class="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-bold text-sm transition touch-target-lg cursor-pointer">
+                <i data-lucide="rotate-ccw" class="w-4 h-4"></i>
+                <span>మళ్ళీ వినండి</span>
               </button>
-            `).join('')}
+              <button id="btnStopAudio" type="button"
+                class="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-white hover:bg-slate-100 text-slate-800 border border-slate-200 font-bold text-sm transition touch-target-lg cursor-pointer">
+                <i data-lucide="square" class="w-4 h-4"></i>
+                <span>ఆపండి</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="mt-7">
+            <h3 class="text-base font-extrabold text-slate-900 mb-3 flex items-center gap-2">
+              <i data-lucide="sparkles" class="w-4 h-4 text-emerald-600"></i>
+              <span>మీరు ఈ క్రింది ముఖ్యమైన విషయాల గురించి అడగవచ్చు:</span>
+            </h3>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              ${FALLBACK_RESPONSE.suggestedChips.map((chip, idx) => `
+                <button type="button"
+                  data-suggested-query="${chip.query.replace(/"/g, '&quot;')}"
+                  class="chip-hover-effect fade-in-up stagger-${Math.min(idx + 1, 6)} p-4 rounded-2xl bg-slate-50 hover:bg-emerald-50 border border-slate-200 hover:border-emerald-300 text-left flex items-center justify-between gap-3 transition touch-target-lg cursor-pointer">
+                  <div class="flex items-center gap-3 min-w-0">
+                    <span class="w-10 h-10 rounded-xl bg-white border border-slate-200 text-emerald-600 flex items-center justify-center shrink-0">
+                      <i data-lucide="${chip.icon}" class="w-5 h-5"></i>
+                    </span>
+                    <span class="text-sm font-bold text-slate-900 truncate">${chip.label}</span>
+                  </div>
+                  <i data-lucide="chevron-right" class="w-4 h-4 text-slate-400 shrink-0"></i>
+                </button>
+              `).join('')}
+            </div>
+          </div>
+
+          <div class="mt-6 pt-4 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
+            <span>ప్రభుత్వ సమాచార సహాయం కొరకు టోల్ ఫ్రీ <strong class="text-slate-800">1902</strong> కి కాల్ చేయవచ్చు.</span>
+            <span class="text-slate-400">మీరు అడిగినది: "${queryText}"</span>
           </div>
         </div>
-
-        <div class="mt-6 pt-4 border-t border-slate-100 flex items-center justify-between text-xs text-slate-500">
-          <span>ప్రభుత్వ సమాచార సహాయం కొరకు టోల్ ఫ్రీ <strong>1902</strong> కి కాల్ చేయవచ్చు.</span>
-        </div>
-      </div>
+      </article>
     `;
 
     if (window.lucide) {
       window.lucide.createIcons();
     }
 
+    document.getElementById('btnBackHome')?.addEventListener('click', () => this.resetToWelcome());
     document.getElementById('btnReplayAudio')?.addEventListener('click', () => this.replayCurrentVoice());
     document.getElementById('btnStopAudio')?.addEventListener('click', () => this.stopSpeaking());
+    container.querySelectorAll('[data-suggested-query]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const q = btn.getAttribute('data-suggested-query');
+        if (q) this.handleQuery(q);
+      });
+    });
+
     container.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
   }
 
@@ -605,17 +873,16 @@ class PrajaMitraAI {
     if (!container) return;
 
     container.innerHTML = QUICK_DEMO_CHIPS.map(chip => `
-      <button type="button" 
-        data-query="${chip.query}"
-        class="quick-chip-btn chip-hover-effect shrink-0 inline-flex items-center gap-2 px-4 py-2.5 rounded-full bg-white hover:bg-emerald-50 active:bg-emerald-100 border-2 border-emerald-200/90 hover:border-emerald-500 text-slate-800 hover:text-emerald-900 text-xs md:text-sm font-bold shadow-sm transition touch-target-lg cursor-pointer">
-        <i data-lucide="${chip.icon}" class="w-4 h-4 text-emerald-600"></i>
+      <button type="button"
+        data-query="${chip.query.replace(/"/g, '&quot;')}"
+        class="quick-chip-btn chip-hover-effect shrink-0 inline-flex items-center gap-2 px-4 py-2.5 rounded-full bg-white hover:bg-emerald-50 active:bg-emerald-100 border border-slate-200 hover:border-emerald-400 text-slate-800 hover:text-emerald-900 text-xs sm:text-sm font-bold shadow-sm transition touch-target-lg cursor-pointer">
+        <i data-lucide="${chip.icon}" class="w-4 h-4 text-emerald-600 shrink-0"></i>
         <span>${chip.label}</span>
       </button>
     `).join('');
 
-    // Attach click handlers to chips
     container.querySelectorAll('.quick-chip-btn').forEach(btn => {
-      btn.addEventListener('click', (e) => {
+      btn.addEventListener('click', () => {
         const query = btn.getAttribute('data-query');
         if (query) {
           this.handleQuery(query);
@@ -637,34 +904,43 @@ class PrajaMitraAI {
     const statusText = this.elements.micStatusText;
     const statusDot = this.elements.micStatusDot;
 
+    if (!btn || !container || !statusText || !statusDot) return;
+
     container.classList.remove('is-listening');
-    statusDot.className = 'w-3 h-3 rounded-full';
+    statusDot.className = 'w-2.5 h-2.5 rounded-full shrink-0';
 
     if (state === 'listening') {
       container.classList.add('is-listening');
       statusText.textContent = "వింటున్నాను... స్పష్టంగా మాట్లాడండి";
-      statusDot.className = 'w-3 h-3 rounded-full bg-red-500 animate-ping';
+      statusDot.className = 'w-2.5 h-2.5 rounded-full shrink-0 bg-red-500 animate-ping';
       btn.setAttribute('aria-label', 'వాయిస్ రికార్డింగ్ ఆపండి');
     } else if (state === 'processing') {
       statusText.textContent = "ఆలోచిస్తున్నాను... పథకం వివరాలు తెస్తున్నాను...";
-      statusDot.className = 'w-3 h-3 rounded-full bg-amber-500 animate-bounce';
+      statusDot.className = 'w-2.5 h-2.5 rounded-full shrink-0 bg-amber-500 animate-bounce';
       btn.setAttribute('aria-label', 'ప్రాసెస్ అవుతోంది');
     } else {
-      // idle
       statusText.textContent = "మైక్ సిద్ధంగా ఉంది — మాట్లాడటానికి నొక్కండి";
-      statusDot.className = 'w-3 h-3 rounded-full bg-emerald-500';
+      statusDot.className = 'w-2.5 h-2.5 rounded-full shrink-0 bg-emerald-500';
       btn.setAttribute('aria-label', 'మాట్లాడటానికి మైక్ బటన్ నొక్కండి');
     }
   }
 
   updateSpeakingUI(isSpeaking) {
     const cardEqualizer = document.getElementById('cardEqualizer');
+    const voicePanel = document.getElementById('voicePanel');
+    const stateLabel = document.getElementById('speakingStateLabel');
+
     if (cardEqualizer) {
-      if (isSpeaking) {
-        cardEqualizer.classList.add('is-speaking');
-      } else {
-        cardEqualizer.classList.remove('is-speaking');
-      }
+      cardEqualizer.classList.toggle('is-speaking', isSpeaking);
+    }
+    if (voicePanel) {
+      voicePanel.classList.toggle('is-speaking-panel', isSpeaking);
+    }
+    if (stateLabel) {
+      stateLabel.innerHTML = isSpeaking
+        ? `<i data-lucide="volume-2" class="w-4 h-4"></i>చదువుతున్నాను...`
+        : `<i data-lucide="headphones" class="w-4 h-4"></i>వినడానికి Replay నొక్కండి`;
+      if (window.lucide) window.lucide.createIcons();
     }
   }
 
@@ -690,19 +966,35 @@ class PrajaMitraAI {
     const text = this.elements.bannerText;
     if (!banner || !text) return;
 
+    if (this.bannerTimer) {
+      clearTimeout(this.bannerTimer);
+      this.bannerTimer = null;
+    }
+
     text.textContent = message;
-    banner.classList.remove('hidden', 'bg-amber-100', 'text-amber-900', 'border-amber-300', 'bg-red-100', 'text-red-900', 'border-red-300');
+    banner.classList.remove(
+      'hidden',
+      'bg-amber-50', 'text-amber-900', 'border-amber-300',
+      'bg-red-50', 'text-red-900', 'border-red-300',
+      'bg-emerald-50', 'text-emerald-900', 'border-emerald-300'
+    );
 
     if (type === "error") {
-      banner.classList.add('bg-red-100', 'text-red-900', 'border-red-300');
+      banner.classList.add('bg-red-50', 'text-red-900', 'border-red-300');
+    } else if (type === "success") {
+      banner.classList.add('bg-emerald-50', 'text-emerald-900', 'border-emerald-300');
     } else {
-      banner.classList.add('bg-amber-100', 'text-amber-900', 'border-amber-300');
+      banner.classList.add('bg-amber-50', 'text-amber-900', 'border-amber-300');
     }
 
     banner.classList.remove('hidden');
   }
 
   hideBanner() {
+    if (this.bannerTimer) {
+      clearTimeout(this.bannerTimer);
+      this.bannerTimer = null;
+    }
     if (this.elements.notificationBanner) {
       this.elements.notificationBanner.classList.add('hidden');
     }
@@ -716,19 +1008,24 @@ class PrajaMitraAI {
       `*పథకం:* ${scheme.titleTelugu}\n` +
       `*వివరణ:* ${scheme.voiceResponse}\n\n` +
       `*కావలసిన పత్రాలు:* ${scheme.documents.map(d => d.name).join(', ')}\n\n` +
+      `*దరఖాస్తు విధానం:*\n${scheme.stepsTelugu.map((s, i) => `${i + 1}. ${s}`).join('\n')}\n\n` +
       `*అధికారిక పోర్టల్:* ${scheme.portalUrl}\n` +
       `*హెల్ప్‌లైన్:* ${scheme.helpline}`;
     const url = `https://api.whatsapp.com/send?text=${encodeURIComponent(text)}`;
-    window.open(url, '_blank');
+    window.open(url, '_blank', 'noopener,noreferrer');
   }
 
   copySchemeDetails(scheme) {
-    const text = `ప్రజా మిత్ర AI - ${scheme.titleTelugu}\n\nవివరణ: ${scheme.voiceResponse}\n\nకావలసిన పత్రాలు: ${scheme.documents.map(d => d.name).join(', ')}\nపోర్టల్: ${scheme.portalUrl}\nసహాయం: ${scheme.helpline}`;
+    const text = `ప్రజా మిత్ర AI - ${scheme.titleTelugu}\n\n` +
+      `వివరణ: ${scheme.voiceResponse}\n\n` +
+      `కావలసిన పత్రాలు: ${scheme.documents.map(d => d.name).join(', ')}\n\n` +
+      `దరఖాస్తు దశలు:\n${scheme.stepsTelugu.map((s, i) => `${i + 1}. ${s}`).join('\n')}\n\n` +
+      `పోర్టల్: ${scheme.portalUrl}\nసహాయం: ${scheme.helpline}`;
     navigator.clipboard.writeText(text).then(() => {
-      this.showBanner("వివరాలు క్లిప్‌బోర్డ్‌కి కాపీ చేయబడ్డాయి!", "info");
-      setTimeout(() => this.hideBanner(), 3000);
+      this.showBanner("పథకం వివరాలు క్లిప్‌బోర్డ్‌కి కాపీ చేయబడ్డాయి!", "success");
+      this.bannerTimer = setTimeout(() => this.hideBanner(), 3000);
     }).catch(() => {
-      alert("కాపీ చేయడం సాధ్యం కాలేదు.");
+      this.showBanner("కాపీ చేయడం సాధ్యం కాలేదు.", "warning");
     });
   }
 
@@ -741,9 +1038,19 @@ class PrajaMitraAI {
       this.toggleListening();
     });
 
+    // Brand Logo returns to welcome overview
+    this.elements.brandHomeBtn?.addEventListener('click', () => {
+      this.resetToWelcome();
+    });
+
+    // Banner close button
+    this.elements.bannerCloseBtn?.addEventListener('click', () => {
+      this.hideBanner();
+    });
+
     // Manual Search Input Form
     const handleManualSearch = () => {
-      const q = this.elements.manualSearchInput.value.trim();
+      const q = this.elements.manualSearchInput?.value.trim();
       if (q) {
         this.handleQuery(q);
       }
@@ -760,6 +1067,7 @@ class PrajaMitraAI {
     // High Contrast Toggle
     this.elements.highContrastToggle?.addEventListener('click', () => {
       const isHighContrast = document.documentElement.classList.toggle('high-contrast');
+      this.elements.highContrastToggle.setAttribute('aria-pressed', String(isHighContrast));
       localStorage.setItem('praja_high_contrast', isHighContrast ? 'true' : 'false');
     });
 
@@ -770,13 +1078,23 @@ class PrajaMitraAI {
         this.setFontSize(size);
       });
     });
+
+    // Quick-browse scheme directory cards on welcome view
+    document.querySelectorAll('[data-welcome-query]').forEach(card => {
+      card.addEventListener('click', () => {
+        const query = card.getAttribute('data-welcome-query');
+        if (query) this.handleQuery(query);
+      });
+    });
   }
 
   initAccessibility() {
     // Restore High Contrast
-    if (localStorage.getItem('praja_high_contrast') === 'true') {
+    const isHighContrast = localStorage.getItem('praja_high_contrast') === 'true';
+    if (isHighContrast) {
       document.documentElement.classList.add('high-contrast');
     }
+    this.elements.highContrastToggle?.setAttribute('aria-pressed', String(isHighContrast));
 
     // Restore Font Size
     const savedSize = localStorage.getItem('praja_font_size') || 'md';
@@ -790,7 +1108,9 @@ class PrajaMitraAI {
 
     // Active state on buttons
     this.elements.fontSizeBtns.forEach(btn => {
-      if (btn.getAttribute('data-font-size') === size) {
+      const isActive = btn.getAttribute('data-font-size') === size;
+      btn.setAttribute('aria-pressed', String(isActive));
+      if (isActive) {
         btn.classList.add('bg-emerald-600', 'text-white');
         btn.classList.remove('bg-slate-100', 'text-slate-700');
       } else {
@@ -805,4 +1125,3 @@ class PrajaMitraAI {
 document.addEventListener('DOMContentLoaded', () => {
   window.prajaMitra = new PrajaMitraAI();
 });
-
